@@ -1,0 +1,134 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "@fontsource-variable/geist";
+
+@custom-variant dark (&:is(.dark *));
+
+/* Variables de shadcn mapeadas a utilidades de Tailwind */
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'Courier New', Courier, monospace;
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+}
+
+/* Paleta propia de la app (papel, tinta, cocina) */
+@theme {
+  --color-paper: #f4eee2;
+  --color-cream: #fffaf0;
+  --color-kraft: #efe6d6;
+  --color-sand: #efe4cf;
+  --color-ink: #30271e;
+  --color-line: #d9cfbd;
+  --color-card-line: #d6c9b4;
+  --color-dash: #bfb09a;
+  --color-brick: #9b4633;
+  --color-gold: #c9952f;
+  --color-olive: #536240;
+  --color-olive-dark: #3a4a2c;
+  --color-ok: #4b5a38;
+  --color-warn: #9a6410;
+  --color-late: #b42318;
+  --color-prep: #85601b;
+  --color-bill: #554f45;
+  --color-mast: #292a28;
+  --color-mast-text: #f7f0e3;
+  --color-mast-muted: #d2c4ad;
+  --color-amber: #e1b65d;
+  --animate-pulse-soft: pulse-soft 1.6s ease-in-out infinite;
+  @keyframes pulse-soft {
+    50% { opacity: .5; }
+  }
+}
+
+:root {
+  --background: #f4eee2;
+  --foreground: #30271e;
+  --card: #fffdf8;
+  --card-foreground: #30271e;
+  --popover: #fffaf0;
+  --popover-foreground: #30271e;
+  --primary: #536240;
+  --primary-foreground: #fffaf0;
+  --secondary: #f9f2e6;
+  --secondary-foreground: #30271e;
+  --muted: #efe6d6;
+  --muted-foreground: #776c5e;
+  --accent: #efe4cf;
+  --accent-foreground: #30271e;
+  --destructive: #b42318;
+  --border: #d9cfbd;
+  --input: #d9cfbd;
+  --ring: #a77b36;
+  --radius: 0.3rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans text-[14px] font-medium text-ink antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  body {
+    @apply min-h-screen bg-paper;
+    background-image: radial-gradient(#8e785214 .55px, transparent .55px);
+    background-size: 5px 5px;
+  }
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 3px solid #a77b36;
+    outline-offset: 2px;
+  }
+}
+
+/* Íconos duotono: la capa .d es el relleno suave */
+.ico .d { fill: currentColor; opacity: .18; stroke: none; }
+.ico .f { fill: currentColor; stroke: none; }
+
+/* Línea punteada entre producto y cantidad en la comanda */
+.leader::after {
+  content: '';
+  flex: 1;
+  min-width: 8px;
+  border-bottom: 1px dotted #b3a48e;
+  transform: translateY(-3px);
+}
+
+/* Área de impresión de tickets */
+#printarea { display: none; }
+@media print {
+  body { background: #fff; }
+  body > *:not(#printarea) { display: none !important; }
+  #printarea { display: block; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}
