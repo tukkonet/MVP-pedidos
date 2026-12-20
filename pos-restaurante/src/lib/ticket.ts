@@ -1,7 +1,7 @@
 import { extra, product } from '@/data/menu'
 import type { Config, Order, TicketSpec } from '@/types'
 import { dmy, hhmm, money, sum, ymd } from './format'
-import { mergeItems, subtotal, tipFor } from './orders'
+import { mergeItems, subtotal } from './orders'
 import type { ItemInput } from '@/types'
 import { dayStats } from './stats'
 
@@ -188,11 +188,7 @@ export function ticketRows(spec: TicketSpec, orders: Order[], c: Config): Row[] 
   } else if ((spec.doc === 'recibo' || spec.doc === 'precuenta') && o) {
     // ---------- RECIBO / PRE-CUENTA ----------
     const pay = spec.doc === 'recibo' ? o.payment : null
-    const sub = subtotal(o)
-    const chosen = spec.tipAmount != null
-    const pct = pay ? pay.tipPct : chosen ? spec.tipPct : c.tipPct
-    const tip = pay ? pay.tip : chosen ? spec.tipAmount! : tipFor(sub, c.tipPct)
-    const total = sub + tip
+    const total = subtotal(o)
 
     header(true)
     t.rule('=')
@@ -232,26 +228,26 @@ export function ticketRows(spec: TicketSpec, orders: Order[], c: Config): Row[] 
       })
     })
     t.rule('-')
-    const right = (l: string, v: string, o2: Opt = {}) => t.lr(wide ? ' '.repeat(W - 30) + l : l, v, o2)
-    right('SUBTOTAL', money(sub))
-    if (tip) right(`PROPINA ${pay || chosen ? 'VOLUNTARIA' : 'SUGERIDA'}${pct ? ` ${pct}%` : ''}`, money(tip))
-    t.rule('=')
     t.lr('TOTAL', money(total), { size: 2, bold: true })
     t.rule('=')
-    if (pay) {
-      t.lr('Forma de pago:', pay.method)
-      if (pay.received) {
-        t.lr('Recibido:', money(pay.received))
-        t.lr('Cambio:', money(pay.change))
+    if (pay && pay.parts.length === 1) {
+      const p = pay.parts[0]
+      t.lr('Forma de pago:', p.method)
+      if (p.received) {
+        t.lr('Recibido:', money(p.received))
+        t.lr('Cambio:', money(p.change))
       }
-      if (pay.split > 1) t.lr(`Dividido entre ${pay.split}:`, money(Math.ceil(total / pay.split)) + ' c/u')
       t.rule('-')
-    } else if (tip) {
-      t.lr('Total sin propina:', money(sub))
+    } else if (pay && pay.parts.length > 1) {
+      // Cuenta dividida: lo que pagó cada persona
+      t.add(`CUENTA DIVIDIDA ENTRE ${pay.parts.length}`, { bold: true })
+      pay.parts.forEach((p, k) => {
+        t.lr(`Persona ${k + 1} - ${p.method}`, money(p.amount))
+        if (p.received) t.lr('  Recibido / cambio', `${money(p.received)} / ${money(p.change)}`)
+      })
       t.rule('-')
     }
     t.add('¡Gracias por su visita!', { align: 'c', bold: true })
-    t.add('La propina es voluntaria.', { align: 'c' })
     t.add('Documento no valido como factura electronica.', { align: 'c' })
   } else if (spec.doc === 'cierre') {
     // ---------- CIERRE DE CAJA ----------
@@ -262,15 +258,13 @@ export function ticketRows(spec: TicketSpec, orders: Order[], c: Config): Row[] 
     t.lr('Fecha: ' + dmy(at), 'Hora: ' + hhmm(at))
     t.rule('=')
     t.lr('Pedidos cobrados', String(d.n))
-    t.lr('Ventas (sin propina)', money(d.sales))
-    t.lr('Propinas', money(d.tips))
     t.rule('-')
-    t.lr('RECAUDADO', money(d.sales + d.tips), { bold: true, size: 2 })
+    t.lr('RECAUDADO', money(d.sales), { bold: true, size: 2 })
     t.rule('=')
     t.add('POR MEDIO DE PAGO', { bold: true })
     d.methods.forEach((m) => t.lr(`  ${m.name} (${m.n})`, money(m.value)))
     t.rule('-')
-    t.add('POR MESERO (SIN PROPINA)', { bold: true })
+    t.add('POR MESERO', { bold: true })
     d.waiters.forEach((w) => t.lr(`  ${w.name} (${w.n})`, money(w.value)))
     t.rule('-')
     t.lr('Ticket promedio', money(d.avg))

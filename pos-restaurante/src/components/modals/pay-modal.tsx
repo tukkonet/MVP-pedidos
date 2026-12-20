@@ -1,17 +1,15 @@
 import { useState } from 'react'
 import { Icon } from '@/components/icon'
 import { Button } from '@/components/ui/button'
-import { PAY_METHODS } from '@/data/menu'
+import { PAY_METHODS, payIcon } from '@/data/menu'
 import { notify, showTicket } from '@/lib/actions'
 import { digits, money } from '@/lib/format'
-import { itemCount, orderTitle, subtotal, tipFor } from '@/lib/orders'
+import { itemCount, nextShare, orderTitle, payParts, remaining, subtotal } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
-import type { PayMethod } from '@/types'
+import type { Order, PayMethod } from '@/types'
 import { Actions, Chip, ErrorText, FieldLabel, inputCls, ModalHead, Segmented, Stepper, TotalBar } from './modal-parts'
-
-type TipMode = 'none' | 'sug' | 'otro'
 
 /** Campo de dinero: muestra "$12.000" y guarda solo el número */
 function MoneyInput({
@@ -45,80 +43,151 @@ function MoneyInput({
 
 export function PayModal({ id }: { id: number }) {
   const o = usePos((s) => s.orders.find((x) => x.id === id))
-  const tipPct = usePos((s) => s.config.tipPct)
   const back = useUi((s) => s.back)
-
-  const [tipMode, setTipMode] = useState<TipMode>(o?.type === 'Mesa' ? 'sug' : 'none')
-  const [tipCustom, setTipCustom] = useState<number | ''>('')
-  const [method, setMethod] = useState<PayMethod>('Efectivo')
-  const [received, setReceived] = useState<number | ''>('')
-  const [split, setSplit] = useState(1)
-  const [error, setError] = useState('')
+  const done = o ? payParts(o).length : 0
+  // Si ya se cobró a alguien, se sigue con la misma división
+  const [split, setSplit] = useState(o?.payment?.split ?? 1)
   if (!o) return null
 
-  const sub = subtotal(o)
-  const sug = tipFor(sub, tipPct)
-  const tip = tipMode === 'sug' ? sug : tipMode === 'otro' ? Number(tipCustom || 0) : 0
-  const total = sub + tip
-  const rec = method === 'Efectivo' && received !== '' ? received : null
-  const short = rec !== null && rec < total
-  const cashOptions = [total, ...[20000, 50000, 100000].filter((v) => v > total)].slice(0, 4)
+  const total = subtotal(o)
+  const rest = remaining(o)
+  const people = Math.max(split, done + 1)
+  const left = people - done
+  const share = nextShare(rest, left)
+  const divided = people > 1
 
-  function confirm() {
-    if (short) return setError(`El efectivo recibido no alcanza: faltan ${money(total - rec!)}.`)
-    const got = method === 'Efectivo' ? (rec ?? total) : null
-    usePos.getState().pay(o!.id, {
-      method,
-      tip,
-      tipPct: tipMode === 'sug' ? tipPct : null,
-      received: got,
-      change: got ? got - total : 0,
-      split,
-    })
-    showTicket({ doc: 'recibo', id: o!.id })
-    notify(`Pago registrado · ${money(total)} · ${orderTitle(o!)} liberada`)
+  /** Lo que le tocaría a cada persona que falta, si todas pagan su parte */
+  const plan: number[] = []
+  for (let r = rest, k = left; k > 0; k--) {
+    const v = nextShare(r, k)
+    plan.push(v)
+    r -= v
   }
 
   return (
     <>
       <ModalHead icon="cash" title="Cobrar" sub={`${orderTitle(o)} · Pedido #${o.id}`} />
-      <div className="grid gap-1.5 py-1.5 [&>div]:flex [&>div]:justify-between">
-        <div>
-          <span>Subtotal ({itemCount(o)} productos)</span>
-          <b>{money(sub)}</b>
-        </div>
-        {tip > 0 && (
-          <div>
-            <span>Propina voluntaria{tipMode === 'sug' ? ` (${tipPct}%)` : ''}</span>
-            <b>{money(tip)}</b>
-          </div>
-        )}
+      <div className="flex justify-between py-1.5">
+        <span>{itemCount(o)} productos</span>
+        <b>{money(total)}</b>
       </div>
 
-      <FieldLabel>Propina voluntaria</FieldLabel>
-      <Segmented
-        value={tipMode}
-        onChange={(m) => {
-          setTipMode(m)
-          setError('')
-        }}
-        options={[
-          { value: 'none', label: 'Sin propina' },
-          { value: 'sug', label: `Sugerida ${tipPct}% · ${money(sug)}` },
-          { value: 'otro', label: 'Otro valor' },
-        ]}
+      <TotalBar label={done ? 'Falta por cobrar' : 'Total a pagar'} value={money(rest)} />
+
+      <FieldLabel>Dividir la cuenta</FieldLabel>
+      <div className="flex items-center gap-3.5">
+        <Stepper
+          value={people}
+          min={Math.max(1, done + 1)}
+          onChange={(d) => setSplit(Math.max(done + 1, people + d))}
+          label="personas"
+        />
+        <span>{divided ? `${people} personas · cada una paga su parte` : 'Una sola cuenta'}</span>
+      </div>
+
+      {/* Quién ya pagó, a quién se le cobra ahora y quién falta */}
+      {divided && (
+        <ol className="mt-3 overflow-hidden rounded-[4px] border border-line bg-card text-[13px]">
+          {payParts(o).map((p, k) => (
+            <li key={`p${k}`} className="flex items-center gap-2 border-b border-line px-3 py-2 text-muted-foreground">
+              <Icon name="check" className="size-4 text-ok" />
+              <span>Persona {k + 1}</span>
+              <span className="inline-flex items-center gap-1 text-xs">
+                · <Icon name={payIcon(p.method)} className="size-3.5" /> {p.method}
+              </span>
+              <b className="ml-auto text-ink line-through decoration-ok/60">{money(p.amount)}</b>
+            </li>
+          ))}
+          {plan.map((v, k) => (
+            <li
+              key={`f${k}`}
+              className={cn(
+                'flex items-center gap-2 border-b border-line px-3 py-2 last:border-0',
+                k === 0 ? 'bg-olive/10 font-semibold text-olive-dark' : 'text-muted-foreground',
+              )}
+            >
+              <span className={cn('size-2 rounded-full', k === 0 ? 'bg-olive' : 'border border-dash')} />
+              <span>Persona {done + k + 1}</span>
+              {k === 0 && <span className="text-xs">· cobrando ahora</span>}
+              <b className={cn('ml-auto', k === 0 && 'text-ink')}>{money(v)}</b>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {/* Formulario del pago actual: se reinicia después de cada persona */}
+      <PartForm
+        key={`${done}-${people}`}
+        o={o}
+        amountDefault={share}
+        rest={rest}
+        person={divided ? done + 1 : null}
+        split={people}
+        onCancel={back}
       />
-      {tipMode === 'otro' && (
+    </>
+  )
+}
+
+/** Cobro a una persona (o a toda la cuenta): cuánto, con qué y el cambio */
+function PartForm({
+  o,
+  amountDefault,
+  rest,
+  person,
+  split,
+  onCancel,
+}: {
+  o: Order
+  amountDefault: number
+  rest: number
+  /** Número de la persona a la que se le cobra (null = una sola cuenta) */
+  person: number | null
+  split: number
+  onCancel: () => void
+}) {
+  const [method, setMethod] = useState<PayMethod>('Efectivo')
+  const [amountIn, setAmountIn] = useState<number | ''>('')
+  const [received, setReceived] = useState<number | ''>('')
+  const [error, setError] = useState('')
+
+  // En una cuenta dividida se puede ajustar lo que paga cada uno ("yo pongo $20.000")
+  const amount = person && amountIn !== '' ? amountIn : amountDefault
+  const rec = method === 'Efectivo' && received !== '' ? received : null
+  const short = rec !== null && rec < amount
+  const cashOptions = [amount, ...[10000, 20000, 50000, 100000].filter((v) => v > amount)].slice(0, 4)
+  const closes = amount >= rest
+
+  function confirm() {
+    if (amount <= 0) return setError('Escribe cuánto paga esta persona.')
+    if (amount > rest) return setError(`No puede pagar más de lo que falta (${money(rest)}).`)
+    if (short) return setError(`El efectivo recibido no alcanza: faltan ${money(amount - rec!)}.`)
+    const got = method === 'Efectivo' ? (rec ?? amount) : null
+    usePos.getState().payPart(o.id, { method, amount, received: got, change: got ? got - amount : 0 }, split)
+    if (closes) {
+      showTicket({ doc: 'recibo', id: o.id })
+      notify(`Pago completo · ${money(subtotal(o))} · ${orderTitle(o)} liberada`)
+    } else {
+      notify(`Persona ${person} pagó ${money(amount)} · faltan ${money(rest - amount)}`)
+    }
+  }
+
+  return (
+    <>
+      {person && (
         <>
-          <FieldLabel htmlFor="f-tip">Propina que elige el cliente</FieldLabel>
-          <MoneyInput id="f-tip" value={tipCustom} onChange={setTipCustom} placeholder="Ej. $5.000" autoFocus />
+          <FieldLabel htmlFor="f-amount">Paga la persona {person}</FieldLabel>
+          <MoneyInput
+            id="f-amount"
+            value={amountIn}
+            onChange={(v) => {
+              setAmountIn(v)
+              setError('')
+            }}
+            placeholder={money(amountDefault)}
+          />
         </>
       )}
-      <p className="mt-2 text-xs leading-normal text-muted-foreground">
-        La propina es voluntaria: pregúntale al cliente si desea incluirla y cuánto.
-      </p>
-
-      <TotalBar label="Total a pagar" value={money(total)} />
 
       <FieldLabel>Medio de pago</FieldLabel>
       <Segmented
@@ -140,7 +209,7 @@ export function PayModal({ id }: { id: number }) {
               setReceived(v)
               setError('')
             }}
-            placeholder={money(total)}
+            placeholder={money(amount)}
           />
           <div className="mt-2 flex flex-wrap gap-1.5">
             {cashOptions.map((v, i) => (
@@ -151,49 +220,26 @@ export function PayModal({ id }: { id: number }) {
           </div>
           <div className={cn('mt-2.5 flex items-baseline justify-between font-semibold', short && 'text-late')}>
             <span>{short ? 'Falta' : 'Cambio'}</span>
-            <b className="text-xl">{rec === null ? '—' : money(Math.abs(rec - total))}</b>
+            <b className="text-xl">{rec === null ? '—' : money(Math.abs(rec - amount))}</b>
           </div>
         </>
       )}
 
-      <FieldLabel>Dividir la cuenta</FieldLabel>
-      <div className="flex items-center gap-3.5">
-        <Stepper value={split} min={1} onChange={(d) => setSplit((s) => Math.max(1, s + d))} label="personas" />
-        <span>
-          {split > 1 ? (
-            <>
-              {split} personas · <b>{money(Math.ceil(total / split))}</b> c/u
-            </>
-          ) : (
-            'Una sola cuenta'
-          )}
-        </span>
-      </div>
-
       <ErrorText>{error}</ErrorText>
       <Actions
         left={
-          <Button
-            variant="paper"
-            size="touch-sm"
-            onClick={() =>
-              showTicket(
-                { doc: 'precuenta', id: o.id, tipAmount: tip, tipPct: tipMode === 'sug' ? tipPct : null },
-                { stack: true },
-              )
-            }
-          >
+          <Button variant="paper" size="touch-sm" onClick={() => showTicket({ doc: 'precuenta', id: o.id }, { stack: true })}>
             <Icon name="printer" />
             Imprimir pre-cuenta
           </Button>
         }
       >
-        <Button variant="paper" size="touch" onClick={back}>
-          Cancelar
+        <Button variant="paper" size="touch" onClick={onCancel}>
+          {payParts(o).length ? 'Cerrar' : 'Cancelar'}
         </Button>
         <Button variant="olive" size="touch" onClick={confirm}>
           <Icon name="check" />
-          Registrar pago
+          {!person ? 'Registrar pago' : closes ? `Cobrar ${money(amount)} y cerrar` : `Cobrar ${money(amount)} a persona ${person}`}
         </Button>
       </Actions>
     </>

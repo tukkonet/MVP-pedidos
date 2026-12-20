@@ -1,14 +1,12 @@
-import { ORDER_TYPES, PAY_METHODS, product, SLA } from '@/data/menu'
+import { ORDER_TYPES, product, SLA } from '@/data/menu'
 import type { Config, Order } from '@/types'
 import { MIN, sum } from './format'
-import { isActive, subtotal } from './orders'
+import { isActive, methodTotals, subtotal } from './orders'
 
 
 export function dayStats(orders: Order[], config: Config) {
   const paid = orders.filter((o) => o.status === 4 && !o.cancelled)
   const sales = sum(paid, subtotal)
-  const tipOf = (o: Order) => o.payment?.tip ?? 0
-  const tips = sum(paid, tipOf)
 
   const preps = orders.filter((o) => o.readyAt && !o.cancelled).map((o) => (o.readyAt! - o.firedAt) / MIN)
   const avgPrep = preps.length ? sum(preps, (x) => x) / preps.length : 0
@@ -35,14 +33,11 @@ export function dayStats(orders: Order[], config: Config) {
   const waiters = names
     .map((w) => {
       const os = paid.filter((o) => o.waiter === w)
-      return { name: w, value: sum(os, subtotal), n: os.length, tips: sum(os, tipOf) }
+      return { name: w, value: sum(os, subtotal), n: os.length }
     })
     .sort((a, b) => b.value - a.value)
 
-  const methods = PAY_METHODS.map(([m]) => {
-    const os = paid.filter((o) => o.payment?.method === m)
-    return { name: m, value: sum(os, (o) => subtotal(o) + tipOf(o)), n: os.length }
-  })
+  const methods = methodTotals(paid)
   const types = ORDER_TYPES.map(([t]) => {
     const os = paid.filter((o) => o.type === t)
     return { name: t, value: sum(os, subtotal), n: os.length }
@@ -52,7 +47,6 @@ export function dayStats(orders: Order[], config: Config) {
   return {
     paid,
     sales,
-    tips,
     n: paid.length,
     avg: paid.length ? sales / paid.length : 0,
     avgPrep,

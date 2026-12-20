@@ -1,3 +1,4 @@
+import { useLocation } from 'react-router-dom'
 import { Icon } from '@/components/icon'
 import { FoodImage, ItemMods, Timer } from '@/components/order-bits'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -5,7 +6,7 @@ import { Note } from '@/components/views/board-view'
 import { payIcon, product, typeIcon } from '@/data/menu'
 import { advance, showTicket } from '@/lib/actions'
 import { hhmm, money } from '@/lib/format'
-import { actionLabel, itemCount, lineTotal, orderTitle, QUICK, statusLabel, subtotal, unitPrice } from '@/lib/orders'
+import { actionLabel, isPartial, itemCount, lineTotal, orderTitle, payParts, QUICK, remaining, statusLabel, subtotal, unitPrice } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
@@ -19,10 +20,12 @@ export function DetailModal({ id }: { id: number }) {
   const o = usePos((s) => s.orders.find((x) => x.id === id))
   const config = usePos((s) => s.config)
   const { push, back, open } = useUi.getState()
+  // Abierto desde Caja: el pedido entregado se cobra aquí mismo
+  const atCash = useLocation().pathname === '/caja'
   if (!o) return null
+  const charge = atCash && o.status === 3 && !o.cancelled
 
   const closed = o.status === 4 || o.cancelled
-  const tip = o.payment?.tip ?? 0
   const rounds = [...new Set(o.items.map((i) => i.round))]
   const reprint = (doc: TicketDoc) => showTicket({ doc, id: o.id, reprint: doc !== 'precuenta' }, { stack: true })
   const phoneDigits = o.customer?.phone.replace(/\D/g, '') ?? ''
@@ -134,34 +137,55 @@ export function DetailModal({ id }: { id: number }) {
           <div>
             <Icon name="cash" />
             <span>
-              <b>Pago pendiente en caja.</b> El cobro lo hace caja; puedes mostrarle la cuenta al cliente.
+              {charge ? (
+                <>
+                  <b>Entregado por {o.waiter}</b> a las {hhmm(o.deliveredAt!)}. Registra el pago cuando el cliente pague.
+                </>
+              ) : (
+                <>
+                  <b>Pago pendiente en caja.</b> El cobro lo hace caja; puedes mostrarle la cuenta al cliente.
+                </>
+              )}
             </span>
           </div>
         </InfoBox>
       )}
 
-      {o.payment && (
+      {o.payment && payParts(o).length > 0 && (
         <InfoBox>
           <div>
-            <Icon name={payIcon(o.payment.method)} />
-            <b>Pagado con {o.payment.method.toLowerCase()}</b>
-            <span className="ml-auto">{hhmm(o.paidAt!)}</span>
+            <Icon name={o.status === 4 ? 'check' : 'coins'} />
+            <b>
+              {o.status === 4 ? 'Pagado' : 'Pago parcial'}
+              {o.payment.split > 1 && ` · cuenta dividida entre ${o.payment.split}`}
+            </b>
+            {o.paidAt && <span className="ml-auto">{hhmm(o.paidAt)}</span>}
           </div>
-          {tip > 0 && (
-            <div>
-              Propina voluntaria{o.payment.tipPct ? ` (${o.payment.tipPct}%)` : ''}: {money(tip)}
+          {payParts(o).map((p, k) => (
+            <div key={k}>
+              <Icon name={payIcon(p.method)} />
+              <span>
+                {payParts(o).length > 1 || o.payment!.split > 1 ? `Persona ${k + 1} · ` : ''}
+                {p.method}
+                {p.received != null && (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · recibido {money(p.received)} · cambio {money(p.change)}
+                  </span>
+                )}
+              </span>
+              <b className="ml-auto">{money(p.amount)}</b>
+            </div>
+          ))}
+          {o.status !== 4 && (
+            <div className="font-bold text-brick">
+              Falta por cobrar <span className="ml-auto">{money(remaining(o))}</span>
             </div>
           )}
-          {o.payment.received != null && (
-            <div>
-              Recibido {money(o.payment.received)} · Cambio {money(o.payment.change)}
-            </div>
-          )}
-          {o.payment.split > 1 && <div>Cuenta dividida entre {o.payment.split} personas</div>}
         </InfoBox>
       )}
 
-      <TotalBar label={tip ? 'Total pagado' : 'Total'} value={money(subtotal(o) + tip)} />
+      <TotalBar label={o.payment ? 'Total pagado' : 'Total'} value={money(subtotal(o))} />
 
       <Actions
         left={
@@ -176,10 +200,13 @@ export function DetailModal({ id }: { id: number }) {
                 <Icon name="printer" />
                 Reimprimir comanda
               </Button>
-              <Button variant="paper" size="touch-sm" onClick={() => push({ kind: 'modify', id: o.id })}>
-                <Icon name="edit" />
-                Modificar pedido
-              </Button>
+              {/* Con parte de la cuenta ya pagada no se cambian los platos (sí se pueden agregar) */}
+              {!isPartial(o) && (
+                <Button variant="paper" size="touch-sm" onClick={() => push({ kind: 'modify', id: o.id })}>
+                  <Icon name="edit" />
+                  Modificar pedido
+                </Button>
+              )}
               <Button variant="paper" size="touch-sm" onClick={() => open({ kind: 'add', id: o.id })}>
                 <Icon name="plus" />
                 Agregar productos
@@ -203,6 +230,11 @@ export function DetailModal({ id }: { id: number }) {
         {closed ? (
           <Button variant="paper" size="touch" onClick={back}>
             Cerrar
+          </Button>
+        ) : charge ? (
+          <Button variant="olive" size="touch" onClick={() => push({ kind: 'pay', id: o.id })}>
+            <Icon name="cash" />
+            {isPartial(o) ? 'Seguir cobrando' : 'Cobrar'}
           </Button>
         ) : (
           <Button variant="olive" size="touch" onClick={() => advance(o.id)}>

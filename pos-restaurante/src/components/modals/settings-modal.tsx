@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link, useLocation } from 'react-router-dom'
 import { Icon } from '@/components/icon'
 import { Button } from '@/components/ui/button'
 import { notify } from '@/lib/actions'
@@ -11,13 +12,13 @@ export function SettingsModal() {
   const config = usePos((s) => s.config)
   const back = useUi((s) => s.back)
   const sim = useUi((s) => s.sim)
+  const atCash = useLocation().pathname === '/caja'
   const [form, setForm] = useState({
     name: config.name,
     nit: config.nit,
     address: config.address,
     phone: config.phone,
     waiters: config.waiters.join(', '),
-    tip: String(config.tipPct),
     paper: config.paper,
     autoDownload: config.autoDownload,
   })
@@ -25,14 +26,12 @@ export function SettingsModal() {
 
   function save() {
     const waiters = form.waiters.split(',').map((s) => s.trim()).filter(Boolean)
-    const tip = parseFloat(form.tip.replace(',', '.'))
     usePos.getState().updateConfig({
       name: form.name.trim() || config.name,
       nit: form.nit.trim(),
       address: form.address.trim(),
       phone: form.phone.trim(),
       waiters: waiters.length ? waiters : config.waiters,
-      tipPct: tip >= 0 && tip <= 30 ? tip : config.tipPct,
       paper: form.paper,
       autoDownload: form.autoDownload,
     })
@@ -47,8 +46,8 @@ export function SettingsModal() {
     notify('Datos de ejemplo restablecidos')
   }
 
-  const field = (id: keyof typeof form, label: string) => (
-    <div>
+  const field = (id: keyof typeof form, label: string, wide = false) => (
+    <div className={cn(wide && 'sm:col-span-2')}>
       <FieldLabel htmlFor={`c-${id}`}>{label}</FieldLabel>
       <input id={`c-${id}`} className={inputCls} value={String(form[id])} onChange={(e) => set(id, e.target.value as never)} />
     </div>
@@ -62,8 +61,7 @@ export function SettingsModal() {
         {field('nit', 'NIT')}
         {field('address', 'Dirección')}
         {field('phone', 'Teléfono')}
-        {field('waiters', 'Meseros (separados por coma)')}
-        {field('tip', 'Propina sugerida (%)')}
+        {field('waiters', 'Meseros (separados por coma)', true)}
       </div>
       <FieldLabel>Impresora de comandas</FieldLabel>
       <div className="grid gap-3 sm:grid-cols-2">
@@ -89,6 +87,24 @@ export function SettingsModal() {
           Descargar el PDF de cada comanda automáticamente
         </button>
       </div>
+      <FieldLabel>Pantallas</FieldLabel>
+      {/* La caja es otra página: normalmente se deja abierta en el computador de caja */}
+      <Link
+        to={atCash ? '/' : '/caja'}
+        onClick={() => useUi.getState().closeAll()}
+        className="flex w-full items-center gap-3 rounded-[4px] border border-line bg-card px-3 py-2.5 text-left hover:border-ink"
+      >
+        <Icon name={atCash ? 'clipboard' : 'cash'} className="flex-none" />
+        <span className="min-w-0 flex-1">
+          <b className="block">{atCash ? 'Ir a la vista de meseros' : 'Ir a la caja'}</b>
+          <small className="block text-xs text-muted-foreground">
+            {atCash
+              ? 'Tomar pedidos, comandas y mesas.'
+              : 'Cobrar los pedidos entregados, ver los pagados, el historial y el resumen del día. También en la dirección /caja.'}
+          </small>
+        </span>
+        <span aria-hidden className="text-muted-foreground">→</span>
+      </Link>
       <FieldLabel>Modo demostración</FieldLabel>
       <button
         role="switch"

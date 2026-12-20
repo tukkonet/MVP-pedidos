@@ -50,8 +50,8 @@ export function simStep() {
 
   const o = [...act].sort((a, b) => a.firedAt - b.firedAt)[Math.floor(R() * Math.min(4, act.length))]
   if (o.status === 3) {
-    const payment = autoPayment(o, pos.config.tipPct, R)
+    const payment = autoPayment(o, R)
     pos.pay(o.id, payment)
-    notify(`#${o.id} · ${orderTitle(o)} pagó ${money(subtotal(o) + payment.tip)}`)
+    notify(`#${o.id} · ${orderTitle(o)} pagó ${money(subtotal(o))}`)
   } else pos.step(o.id)
 }

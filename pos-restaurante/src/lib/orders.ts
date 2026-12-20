@@ -1,6 +1,6 @@
-import { extra, product, SLA, STATUS_LABEL } from '@/data/menu'
+import { extra, PAY_METHODS, product, SLA, STATUS_LABEL } from '@/data/menu'
 import type { IconName } from '@/components/icon'
-import type { ItemInput, Order, OrderItem } from '@/types'
+import type { ItemInput, Order, OrderItem, PayMethod } from '@/types'
 import { MIN, sum } from './format'
 
 export const isActive = (o: Order) => !o.cancelled && o.status < 4
@@ -13,6 +13,30 @@ export const subtotal = (o: { items: ItemInput[] }) => sum(o.items, lineTotal)
 /** "+1 Huevo", "+2 Queso"… */
 export const extraLabels = (i: ItemInput) => (i.extras ?? []).filter((e) => e.q > 0).map((e) => `+${e.q} ${extra(e.id).name}`)
 export const isModified = (i: ItemInput) => !!(i.note?.trim() || (i.extras ?? []).some((e) => e.q > 0))
+/* ---------- Pagos (una cuenta o dividida entre varias personas) ---------- */
+
+export const payParts = (o: Order) => o.payment?.parts ?? []
+/** Lo que ya se abonó al pedido */
+export const paidSoFar = (o: Order) => sum(payParts(o), (p) => p.amount)
+/** Lo que falta por cobrar */
+export const remaining = (o: Order) => Math.max(0, subtotal(o) - paidSoFar(o))
+/** Entregado y con parte de la cuenta ya pagada */
+export const isPartial = (o: Order) => !o.cancelled && o.status === 3 && payParts(o).length > 0
+/** Medios usados: "Efectivo", "Efectivo + Tarjeta"… */
+export const payMethods = (o: Order): PayMethod[] => [...new Set(payParts(o).map((p) => p.method))]
+/**
+ * Cuota de la siguiente persona: partes iguales de lo que falta, redondeadas a $100;
+ * la última paga el resto exacto para que todo sume el total.
+ */
+export const nextShare = (rest: number, people: number) =>
+  people <= 1 ? rest : Math.min(rest, Math.ceil(rest / people / 100) * 100)
+/** Total y número de pagos por medio de pago (cuenta cada persona por separado) */
+export const methodTotals = (orders: Order[]) =>
+  PAY_METHODS.map(([name, icon]) => {
+    const ps = orders.flatMap(payParts).filter((p) => p.method === name)
+    return { name, icon, value: sum(ps, (p) => p.amount), n: ps.length }
+  })
+
 export const itemCount = (o: { items: OrderItem[] }) => sum(o.items, (i) => i.q)
 
 export const orderTitle = (o: Order) =>
@@ -28,8 +52,6 @@ export const sla = (o: Order, now: number): Sla => {
   return m >= SLA.late ? 'late' : m >= SLA.warn ? 'warn' : 'ok'
 }
 
-/** Propina redondeada a centenas */
-export const tipFor = (sub: number, pct: number) => Math.round((sub * pct) / 100 / 100) * 100
 
 export const statusLabel = (o: Order) => (o.cancelled ? 'Cancelado' : STATUS_LABEL[o.status])
 

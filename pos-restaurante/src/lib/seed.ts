@@ -1,7 +1,7 @@
 import { DEFAULT_TABLES, MENU, product } from '@/data/menu'
 import type { Config, Customer, ItemExtra, Order, OrderStatus, OrderType, PayMethod } from '@/types'
 import { MIN, rng } from './format'
-import { subtotal, tipFor } from './orders'
+import { subtotal } from './orders'
 
 export const defaultConfig = (): Config => ({
   name: 'Sabor de la Casa',
@@ -10,7 +10,6 @@ export const defaultConfig = (): Config => ({
   phone: '(604) 444 0000',
   paper: 80,
   autoDownload: true,
-  tipPct: 10,
   waiters: ['Carlos', 'Mariana', 'Laura'],
   tables: DEFAULT_TABLES,
 })
@@ -103,13 +102,11 @@ export function seedOrders(config: Config): { orders: Order[]; nextId: number } 
       continue
     }
     const sub = subtotal(o)
-    const pct = type === 'Mesa' && R() < 0.7 ? config.tipPct : 0
-    const tip = tipFor(sub, pct)
     const m = R()
     const method: PayMethod = m < 0.45 ? 'Efectivo' : m < 0.8 ? 'Tarjeta' : 'Transferencia'
-    const received = method === 'Efectivo' ? Math.ceil((sub + tip) / 10000) * 10000 : null
+    const received = method === 'Efectivo' ? Math.ceil(sub / 10000) * 10000 : null
     o.paidAt = Math.min(now - 4 * MIN, ago(fired - prep - 22 - Math.floor(R() * 20)))
-    o.payment = { method, tip, tipPct: pct, received, change: received ? received - sub - tip : 0, split: 1 }
+    o.payment = { split: 1, parts: [{ method, amount: sub, received, change: received ? received - sub : 0, at: o.paidAt }] }
     O.push(o)
   }
 

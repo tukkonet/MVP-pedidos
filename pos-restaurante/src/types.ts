@@ -45,13 +45,21 @@ export interface Customer {
   address: string
 }
 
-export interface Payment {
+/** Lo que paga una persona (o toda la cuenta, si no se divide) */
+export interface PayPart {
   method: PayMethod
-  tip: number
-  tipPct: number | null
+  amount: number
+  /** Efectivo que entregó (solo en efectivo) */
   received: number | null
   change: number
+  at: number
+}
+
+export interface Payment {
+  /** Entre cuántas personas se dividió la cuenta (1 = una sola cuenta) */
   split: number
+  /** Pagos hechos hasta ahora; el pedido queda pagado cuando suman el total */
+  parts: PayPart[]
 }
 
 export interface Order {
@@ -85,7 +93,6 @@ export interface Config {
   phone: string
   paper: 58 | 80
   autoDownload: boolean
-  tipPct: number
   waiters: string[]
   /** Mesas del local, en el orden en que se muestran */
   tables: string[]
@@ -98,9 +105,6 @@ export interface TicketSpec {
   id?: number
   round?: number
   reprint?: boolean
-  /** propina elegida en la ventana de cobro (para la pre-cuenta) */
-  tipAmount?: number
-  tipPct?: number | null
   at: number
   auto?: boolean
 }

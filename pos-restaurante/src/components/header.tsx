@@ -1,12 +1,15 @@
 import tukko from '@/assets/tukko.svg'
 import texture from '@/assets/mast-texture.webp'
 import { Icon } from '@/components/icon'
-import { Button } from '@/components/ui/button'
+import { Link } from 'react-router-dom'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { hhmm } from '@/lib/format'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
 
-export function Header() {
+/** `station`: qué pantalla es. La caja no elige mesero y enlaza de vuelta a la vista de meseros. */
+export function Header({ station = 'mesero' }: { station?: 'mesero' | 'caja' }) {
+  const isCash = station === 'caja'
   const waiters = usePos((s) => s.config.waiters)
   const now = useUi((s) => s.now)
   const sim = useUi((s) => s.sim)
@@ -32,7 +35,7 @@ export function Header() {
               <span className="rounded-[2px] border border-[#b88c4c] px-1.5 py-px text-[9px] font-bold tracking-[.14em] text-[#e2c08a]">MVP</span>
             </b>
             <small className="mt-0.5 block truncate text-[9.5px] font-semibold tracking-[.14em] text-mast-muted uppercase">
-              Gestión de pedidos
+              {isCash ? 'Caja · cobros del día' : 'Gestión de pedidos'}
             </small>
           </div>
         </button>
@@ -45,7 +48,13 @@ export function Header() {
         </div>
 
         <div className="ml-auto flex items-center gap-2 lg:ml-0">
-          {/* Mesero que usa este dispositivo */}
+          {isCash ? (
+            <Link to="/" className={buttonVariants({ variant: 'mast', size: 'touch' })} title="Ir a la vista de meseros">
+              <Icon name="clipboard" />
+              <span className="hidden sm:inline">Vista de meseros</span>
+            </Link>
+          ) : (
+          /* Mesero que usa este dispositivo */
           <label className="relative flex min-h-[42px] items-center gap-1.5 rounded-[4px] border border-[#6b6455] bg-white/5 pr-2 pl-2.5 text-sm font-semibold">
             <Icon name="user" className="size-[18px] text-amber" />
             <select
@@ -63,6 +72,7 @@ export function Header() {
             </select>
             <span className="pointer-events-none absolute right-2 text-[10px] text-mast-muted">▼</span>
           </label>
+          )}
           {/* La simulación se activa en Configuración; aquí solo se avisa que está corriendo */}
           {sim && (
             <Button variant="mast" size="touch" onClick={() => setSim(false)} title="Detener la simulación de hora pico">

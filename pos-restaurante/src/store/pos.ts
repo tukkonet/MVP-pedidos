@@ -1,9 +1,9 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 import { todayKey } from '@/lib/format'
-import { isActive, subtotal, tipFor } from '@/lib/orders'
+import { isActive, paidSoFar, remaining, subtotal } from '@/lib/orders'
 import { defaultConfig, seedOrders } from '@/lib/seed'
-import type { Config, Customer, ItemInput, Order, OrderItem, OrderType, Payment } from '@/types'
+import type { Config, Customer, ItemInput, Order, OrderItem, OrderType, PayPart, Payment } from '@/types'
 
 export interface NewOrderInput {
   type: OrderType
@@ -28,6 +28,8 @@ interface PosState {
   modifyOrder: (id: number, items: OrderItem[], notes: string) => void
   step: (id: number) => void
   pay: (id: number, payment: Payment) => void
+  /** Registra lo que paga una persona; cuando se completa el total, el pedido queda pagado */
+  payPart: (id: number, part: Omit<PayPart, 'at'>, split: number) => void
   cancel: (id: number, reason: string) => void
   updateConfig: (patch: Partial<Config>) => void
   addTable: (name: string) => void
@@ -104,6 +106,19 @@ export const usePos = create<PosState>()(
       pay: (id, payment) =>
         set((s) => ({ orders: patchOrder(s.orders, id, () => ({ status: 4, paidAt: Date.now(), payment })) })),
 
+      payPart: (id, part, split) => {
+        const now = Date.now()
+        set((s) => ({
+          orders: patchOrder(s.orders, id, (o) => {
+            // Nunca se abona más de lo que falta
+            const amount = Math.min(part.amount, remaining(o))
+            const parts = [...(o.payment?.parts ?? []), { ...part, amount, at: now }]
+            const done = paidSoFar({ ...o, payment: { split, parts } }) >= subtotal(o)
+            return { payment: { split, parts }, ...(done ? { status: 4 as const, paidAt: now } : {}) }
+          }),
+        }))
+      },
+
       cancel: (id, reason) =>
         set((s) => ({
           orders: patchOrder(s.orders, id, () => ({ cancelled: true, cancelReason: reason, cancelledAt: Date.now() })),
@@ -123,7 +138,9 @@ export const usePos = create<PosState>()(
     }),
     {
       name: 'pos-restaurante',
-      version: 1,
+      // v3: los pagos se guardan por partes (cuenta dividida); los pedidos guardados antes se descartan
+      version: 3,
+      migrate: (persisted) => ({ ...(persisted as object), day: '' }),
       partialize: ({ day, config, orders, nextId }) => ({ day, config, orders, nextId }),
       // Los pedidos son del día: si lo guardado es de otro día, se reinicia conservando la configuración
       merge: (persisted, current) => {
@@ -137,14 +154,12 @@ export const usePos = create<PosState>()(
 )
 
 /** Cobro automático usado por la simulación */
-export function autoPayment(o: Order, tipPct: number, R: () => number): Payment {
+export function autoPayment(o: Order, R: () => number): Payment {
   const sub = subtotal(o)
-  const pct = o.type === 'Mesa' && R() < 0.7 ? tipPct : 0
-  const tip = tipFor(sub, pct)
   const methods = ['Efectivo', 'Tarjeta', 'Transferencia'] as const
   const method = methods[Math.floor(R() * 3)]
-  const received = method === 'Efectivo' ? Math.ceil((sub + tip) / 10000) * 10000 : null
-  return { method, tip, tipPct: pct, received, change: received ? received - sub - tip : 0, split: 1 }
+  const received = method === 'Efectivo' ? Math.ceil(sub / 10000) * 10000 : null
+  return { split: 1, parts: [{ method, amount: sub, received, change: received ? received - sub : 0, at: Date.now() }] }
 }
 
 export const activeOrders = (orders: Order[]) => orders.filter(isActive)

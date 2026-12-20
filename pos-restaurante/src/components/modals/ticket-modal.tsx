@@ -25,7 +25,7 @@ const DESC: Record<TicketDoc, string> = {
   modificacion: 'Cocina recibe el pedido completo con los cambios, marcado como PEDIDO MODIFICADO para reemplazar la comanda anterior.',
   anulacion: 'Cocina recibe la orden de no preparar el pedido, con el motivo.',
   recibo: 'Comprobante para el cliente con el detalle del pago.',
-  precuenta: 'Cuenta para revisar en la mesa antes de pagar. La propina aparece como sugerida.',
+  precuenta: 'Cuenta para revisar en la mesa antes de pagar.',
   cierre: 'Resumen del día para el cierre de caja.',
 }
 
