@@ -6,7 +6,7 @@ import { Note } from '@/components/views/board-view'
 import { payIcon, product, typeIcon } from '@/data/menu'
 import { advance, showTicket } from '@/lib/actions'
 import { hhmm, money } from '@/lib/format'
-import { actionLabel, isPartial, itemCount, lineTotal, orderTitle, payParts, QUICK, remaining, statusLabel, subtotal, unitPrice } from '@/lib/orders'
+import { actionLabel, cardLabel, isPartial, itemCount, lineTotal, orderTitle, payParts, QUICK, remaining, statusLabel, subtotal, unitPrice } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
@@ -167,6 +167,12 @@ export function DetailModal({ id }: { id: number }) {
               <span>
                 {payParts(o).length > 1 || o.payment!.split > 1 ? `Persona ${k + 1} · ` : ''}
                 {p.method}
+                {p.card && (
+                  <span className="text-muted-foreground">
+                    {' '}
+                    · {cardLabel(p.card)} · {p.card.holder}
+                  </span>
+                )}
                 {p.received != null && (
                   <span className="text-muted-foreground">
                     {' '}

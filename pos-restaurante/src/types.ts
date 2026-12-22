@@ -45,6 +45,14 @@ export interface Customer {
   address: string
 }
 
+/** Datos de la tarjeta que quedan en el pago (nunca el número completo) */
+export interface CardInfo {
+  brand: string
+  last4: string
+  holder: string
+  installments: number
+}
+
 /** Lo que paga una persona (o toda la cuenta, si no se divide) */
 export interface PayPart {
   method: PayMethod
@@ -52,6 +60,7 @@ export interface PayPart {
   /** Efectivo que entregó (solo en efectivo) */
   received: number | null
   change: number
+  card?: CardInfo
   at: number
 }
 

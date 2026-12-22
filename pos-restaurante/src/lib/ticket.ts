@@ -1,7 +1,7 @@
 import { extra, product } from '@/data/menu'
 import type { Config, Order, TicketSpec } from '@/types'
 import { dmy, hhmm, money, sum, ymd } from './format'
-import { mergeItems, subtotal } from './orders'
+import { cardLabel, mergeItems, subtotal } from './orders'
 import type { ItemInput } from '@/types'
 import { dayStats } from './stats'
 
@@ -233,6 +233,10 @@ export function ticketRows(spec: TicketSpec, orders: Order[], c: Config): Row[] 
     if (pay && pay.parts.length === 1) {
       const p = pay.parts[0]
       t.lr('Forma de pago:', p.method)
+      if (p.card) {
+        t.add(cardLabel(p.card), { align: 'r' })
+        t.lr('Titular:', p.card.holder)
+      }
       if (p.received) {
         t.lr('Recibido:', money(p.received))
         t.lr('Cambio:', money(p.change))
@@ -243,6 +247,7 @@ export function ticketRows(spec: TicketSpec, orders: Order[], c: Config): Row[] 
       t.add(`CUENTA DIVIDIDA ENTRE ${pay.parts.length}`, { bold: true })
       pay.parts.forEach((p, k) => {
         t.lr(`Persona ${k + 1} - ${p.method}`, money(p.amount))
+        if (p.card) t.add('  ' + cardLabel(p.card))
         if (p.received) t.lr('  Recibido / cambio', `${money(p.received)} / ${money(p.change)}`)
       })
       t.rule('-')

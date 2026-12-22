@@ -1,15 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Icon } from '@/components/icon'
 import { Button } from '@/components/ui/button'
 import { PAY_METHODS, payIcon } from '@/data/menu'
 import { notify, showTicket } from '@/lib/actions'
+import { cardError, cardInfo, emptyCard } from '@/lib/card'
 import { digits, money } from '@/lib/format'
 import { itemCount, nextShare, orderTitle, payParts, remaining, subtotal } from '@/lib/orders'
 import { cn } from '@/lib/utils'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
 import type { Order, PayMethod } from '@/types'
+import { CardForm } from './card-form'
 import { Actions, Chip, ErrorText, FieldLabel, inputCls, ModalHead, Segmented, Stepper, TotalBar } from './modal-parts'
+import { QrPayment } from './qr-payment'
 
 /** Campo de dinero: muestra "$12.000" y guarda solo el número */
 function MoneyInput({
@@ -150,6 +153,12 @@ function PartForm({
   const [amountIn, setAmountIn] = useState<number | ''>('')
   const [received, setReceived] = useState<number | ''>('')
   const [error, setError] = useState('')
+  const [card, setCard] = useState(emptyCard)
+  const [processing, setProcessing] = useState(false)
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const restaurant = usePos((s) => s.config.name)
+  // Si se cierra la ventana mientras procesa la tarjeta, no se cobra
+  useEffect(() => () => clearTimeout(timer.current), [])
 
   // En una cuenta dividida se puede ajustar lo que paga cada uno ("yo pongo $20.000")
   const amount = person && amountIn !== '' ? amountIn : amountDefault
@@ -158,12 +167,22 @@ function PartForm({
   const cashOptions = [amount, ...[10000, 20000, 50000, 100000].filter((v) => v > amount)].slice(0, 4)
   const closes = amount >= rest
 
+  function submit() {
+    if (method !== 'Tarjeta' || amount <= 0 || amount > rest) return confirm()
+    const bad = cardError(card)
+    if (bad) return setError(bad)
+    // Simula la respuesta del datáfono
+    setError('')
+    setProcessing(true)
+    timer.current = setTimeout(confirm, 1400)
+  }
+
   function confirm() {
     if (amount <= 0) return setError('Escribe cuánto paga esta persona.')
     if (amount > rest) return setError(`No puede pagar más de lo que falta (${money(rest)}).`)
     if (short) return setError(`El efectivo recibido no alcanza: faltan ${money(amount - rec!)}.`)
     const got = method === 'Efectivo' ? (rec ?? amount) : null
-    usePos.getState().payPart(o.id, { method, amount, received: got, change: got ? got - amount : 0 }, split)
+    usePos.getState().payPart(o.id, { method, amount, received: got, change: got ? got - amount : 0, ...(method === 'Tarjeta' ? { card: cardInfo(card) } : {}) }, split)
     if (closes) {
       showTicket({ doc: 'recibo', id: o.id })
       notify(`Pago completo · ${money(subtotal(o))} · ${orderTitle(o)} liberada`)
@@ -174,6 +193,7 @@ function PartForm({
 
   return (
     <>
+      <fieldset disabled={processing} className="min-w-0">
       {person && (
         <>
           <FieldLabel htmlFor="f-amount">Paga la persona {person}</FieldLabel>
@@ -225,6 +245,25 @@ function PartForm({
         </>
       )}
 
+      {method === 'Tarjeta' && (
+        <CardForm
+          value={card}
+          onChange={(c) => {
+            setCard(c)
+            setError('')
+          }}
+        />
+      )}
+
+      {method === 'Transferencia' && amount > 0 && amount <= rest && (
+        <QrPayment
+          amount={amount}
+          restaurant={restaurant}
+          title={`${orderTitle(o)} · Pedido #${o.id}${person ? ` · Persona ${person}` : ''}`}
+        />
+      )}
+      </fieldset>
+
       <ErrorText>{error}</ErrorText>
       <Actions
         left={
@@ -237,9 +276,9 @@ function PartForm({
         <Button variant="paper" size="touch" onClick={onCancel}>
           {payParts(o).length ? 'Cerrar' : 'Cancelar'}
         </Button>
-        <Button variant="olive" size="touch" onClick={confirm}>
-          <Icon name="check" />
-          {!person ? 'Registrar pago' : closes ? `Cobrar ${money(amount)} y cerrar` : `Cobrar ${money(amount)} a persona ${person}`}
+        <Button variant="olive" size="touch" disabled={processing} onClick={submit}>
+          <Icon name={processing ? 'clock' : 'check'} />
+          {processing ? 'Procesando pago…' : !person ? (method === 'Transferencia' ? 'Confirmar pago recibido' : 'Registrar pago') : closes ? `Cobrar ${money(amount)} y cerrar` : `Cobrar ${money(amount)} a persona ${person}`}
         </Button>
       </Actions>
     </>

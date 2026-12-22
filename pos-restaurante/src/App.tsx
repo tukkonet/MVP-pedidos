@@ -5,6 +5,7 @@ import { ModalHost } from '@/components/modals/modal-host'
 import { notify } from '@/lib/actions'
 import { simStep } from '@/lib/simulation'
 import { CashPage } from '@/pages/cash-page'
+import { QrPayPage } from '@/pages/qr-pay-page'
 import { WaiterPage } from '@/pages/waiter-page'
 import { usePos } from '@/store/pos'
 import { useUi } from '@/store/ui'
@@ -13,6 +14,7 @@ import { useUi } from '@/store/ui'
  * Dos pantallas sobre los mismos datos:
  * - `/`      vista del mesero (tomar pedidos, comandas, mesas)
  * - `/caja`  vista de caja (cobrar lo entregado, pagados, historial, resumen del día)
+ * - `/pagar`  lo que abre el celular del cliente al escanear el QR de caja
  */
 export default function App() {
   const sim = useUi((s) => s.sim)
@@ -58,6 +60,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<WaiterPage />} />
         <Route path="/caja" element={<CashPage />} />
+        <Route path="/pagar" element={<QrPayPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       <ModalHost />

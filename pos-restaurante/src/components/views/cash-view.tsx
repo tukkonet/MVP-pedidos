@@ -1,6 +1,6 @@
-import { useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { Icon, type IconName } from '@/components/icon'
-import { Empty } from '@/components/order-bits'
+import { Empty, Timer } from '@/components/order-bits'
 import { SearchBox } from '@/components/toolbar'
 import { Button } from '@/components/ui/button'
 import { payIcon, product, TONE, typeIcon } from '@/data/menu'
@@ -21,6 +21,7 @@ import {
   payMethods,
   payParts,
   remaining,
+  statusLabel,
   subtotal,
 } from '@/lib/orders'
 import { cn } from '@/lib/utils'
@@ -30,28 +31,45 @@ import type { Order } from '@/types'
 import { DaySummary } from './day-summary'
 
 type Tab = 'pending' | 'history' | 'summary'
-type HistoryFilter = 'all' | 'pending' | 'paid' | 'cancelled'
+type HistoryFilter = 'all' | 'open' | 'pending' | 'paid' | 'cancelled'
 
 const isPaid = (o: Order) => o.status === 4 && !o.cancelled
 const isPending = (o: Order) => isActive(o) && o.status === 3
-/** Lo que le importa a caja: por cobrar, pagado o cancelado (lo que sigue en cocina o en la mesa no) */
-const inHistory = (o: Order) => o.cancelled || isPending(o) || isPaid(o)
+/** Registrado por el mesero y aún sin entregar: caja lo ve desde que se crea */
+const isOpen = (o: Order) => isActive(o) && o.status < 3
 
 /** Minutos que lleva el cliente esperando para pagar */
 const waiting = (o: Order, now: number) => Math.max(0, Math.floor((now - (o.deliveredAt ?? now)) / MIN))
 
+/** Avisa en caja cada vez que un mesero registra un pedido */
+function useNewOrderAlert(orders: Order[]) {
+  const lastId = orders.reduce((m, o) => Math.max(m, o.id), 0)
+  const seen = useRef(lastId)
+  useEffect(() => {
+    // La simulación ya muestra su propio aviso
+    if (lastId > seen.current && !useUi.getState().sim) {
+      orders
+        .filter((o) => o.id > seen.current)
+        .forEach((o) => notify(`Nuevo pedido #${o.id} · ${orderTitle(o)} · ${o.waiter} · ${money(subtotal(o))}`))
+    }
+    seen.current = lastId
+  }, [lastId, orders])
+}
+
 export function CashView() {
   const orders = usePos((s) => s.orders)
+  useNewOrderAlert(orders)
   const query = useUi((s) => s.query)
   const setQuery = useUi((s) => s.setQuery)
   const [tab, setTab] = useState<Tab>('pending')
 
   const pending = orders.filter(isPending).sort((a, b) => (a.deliveredAt ?? 0) - (b.deliveredAt ?? 0))
-  const history = orders.filter(inHistory)
+  // Lo último que registraron los meseros, primero
+  const inProgress = orders.filter(isOpen).sort((a, b) => b.id - a.id)
 
   const tabs: [Tab, string, IconName, number | null][] = [
-    ['pending', 'Por cobrar', 'cash', pending.length],
-    ['history', 'Historial', 'list', history.length],
+    ['pending', 'Pedidos', 'cash', pending.length + inProgress.length],
+    ['history', 'Historial', 'list', orders.length],
     ['summary', 'Resumen del día', 'chart', null],
   ]
   const match = (o: Order) => matchesQuery(o, query)
@@ -110,41 +128,65 @@ export function CashView() {
         )}
       </div>
 
-      {tab === 'pending' && <PendingList orders={pending.filter(match)} searching={!!query.trim()} />}
-      {tab === 'history' && <History orders={history.filter(match)} searching={!!query.trim()} />}
+      {tab === 'pending' && (
+        <PendingList orders={pending.filter(match)} inProgress={inProgress.filter(match)} searching={!!query.trim()} />
+      )}
+      {tab === 'history' && <History orders={orders.filter(match)} searching={!!query.trim()} />}
       {tab === 'summary' && <DaySummary />}
     </>
   )
 }
 
-/* ---------------- Por cobrar ---------------- */
+/* ---------------- Pedidos: por cobrar y en curso ---------------- */
 
-function PendingList({ orders, searching }: { orders: Order[]; searching: boolean }) {
-  if (!orders.length)
+const cardGrid = 'grid gap-3 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))] sm:gap-3.5'
+
+function PendingList({ orders, inProgress, searching }: { orders: Order[]; inProgress: Order[]; searching: boolean }) {
+  if (!orders.length && !inProgress.length)
     return (
-      <Empty>
-        {searching ? 'Sin resultados.' : 'No hay pedidos esperando cobro. Cuando un mesero entregue un pedido, aparecerá aquí.'}
-      </Empty>
+      <Empty>{searching ? 'Sin resultados.' : 'No hay pedidos abiertos. Cuando un mesero registre uno, aparecerá aquí.'}</Empty>
     )
   return (
-    <>
-      {/* Lo que falta por cobrar, justo encima de los pedidos */}
-      <div className="mb-3 flex items-baseline justify-between gap-3 rounded-[3px] border border-card-line border-l-[5px] border-l-brick bg-card px-4 py-2.5">
-        <span className="text-[13px] text-muted-foreground">
-          <b className="text-ink">{orders.length}</b> {orders.length === 1 ? 'pedido entregado' : 'pedidos entregados'}
-          <span className="max-sm:hidden"> esperando cobro</span>
-        </span>
-        <span className="flex items-baseline gap-2">
-          <span className="text-[11px] font-bold tracking-widest text-muted-foreground uppercase max-sm:hidden">Por cobrar</span>
-          <b className="text-xl tracking-[-.03em] text-brick">{money(sum(orders, remaining))}</b>
-        </span>
-      </div>
-      <div className="grid gap-3 sm:grid-cols-[repeat(auto-fill,minmax(290px,1fr))] sm:gap-3.5">
-        {orders.map((o) => (
-          <PendingCard key={o.id} o={o} />
-        ))}
-      </div>
-    </>
+    <div className="flex flex-col gap-6">
+      {orders.length > 0 && (
+        <section>
+          <SectionBar title="Por cobrar" sub="entregados, esperando pago" orders={orders} tone={TONE.billTable} />
+          <div className={cardGrid}>
+            {orders.map((o) => (
+              <PendingCard key={o.id} o={o} />
+            ))}
+          </div>
+        </section>
+      )}
+      {inProgress.length > 0 && (
+        <section>
+          <SectionBar title="En curso" sub="registrados por los meseros, aún sin entregar" orders={inProgress} tone={TONE.prep} />
+          <div className={cardGrid}>
+            {inProgress.map((o) => (
+              <PendingCard key={o.id} o={o} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  )
+}
+
+/** Encabezado de cada grupo: cuántos pedidos son y cuánto suman */
+function SectionBar({ title, sub, orders, tone }: { title: string; sub: string; orders: Order[]; tone: string }) {
+  return (
+    <div
+      style={{ '--tone': tone } as CSSProperties}
+      className="mb-3 flex items-baseline justify-between gap-3 rounded-[3px] border border-l-[5px] border-card-line border-l-[var(--tone)] bg-card px-4 py-2.5"
+    >
+      <h2 className="text-[13px] text-muted-foreground">
+        <b className="text-[15px] text-ink">
+          {title} ({orders.length})
+        </b>
+        <span className="max-sm:hidden"> · {sub}</span>
+      </h2>
+      <b className="text-xl tracking-[-.03em] text-[var(--tone)]">{money(sum(orders, remaining))}</b>
+    </div>
   )
 }
 
@@ -152,7 +194,8 @@ function PendingCard({ o }: { o: Order }) {
   const now = useUi((s) => s.now)
   const open = useUi((s) => s.open)
   const wait = waiting(o, now)
-  const partial = isPartial(o)
+  const delivered = o.status === 3
+  const partial = payParts(o).length > 0
   const stop = (f: () => void) => (e: MouseEvent) => {
     e.stopPropagation()
     f()
@@ -163,7 +206,7 @@ function PendingCard({ o }: { o: Order }) {
       role="button"
       tabIndex={0}
       aria-label={`Pedido ${o.id}, ${orderTitle(o)}`}
-      style={{ '--tone': TONE.billTable } as CSSProperties}
+      style={{ '--tone': delivered ? TONE.billTable : o.status === 2 ? TONE.ready : TONE.prep } as CSSProperties}
       onClick={() => open({ kind: 'detail', id: o.id })}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -183,15 +226,22 @@ function PendingCard({ o }: { o: Order }) {
         <Icon name={typeIcon(o.type)} className="size-[22px] flex-none text-muted-foreground" />
       </div>
 
-      <div
-        className={cn(
-          'mt-2 inline-flex items-center gap-1 self-start rounded-[2px] px-[7px] py-[3px] text-[11.5px] font-bold',
-          wait >= 10 ? 'bg-[#fbeccd] text-warn' : 'bg-sand text-bill',
-        )}
-      >
-        <Icon name="clock" className="size-[13px]" />
-        Entregado {hhmm(o.deliveredAt!)} · {wait < 1 ? 'recién' : `espera ${wait} min`}
-      </div>
+      {delivered ? (
+        <div
+          className={cn(
+            'mt-2 inline-flex items-center gap-1 self-start rounded-[2px] px-[7px] py-[3px] text-[11.5px] font-bold',
+            wait >= 10 ? 'bg-[#fbeccd] text-warn' : 'bg-sand text-bill',
+          )}
+        >
+          <Icon name="clock" className="size-[13px]" />
+          Entregado {hhmm(o.deliveredAt!)} · {wait < 1 ? 'recién' : `espera ${wait} min`}
+        </div>
+      ) : (
+        <div className="mt-2 flex flex-wrap items-center gap-2 text-xs font-bold text-[var(--tone)]">
+          {statusLabel(o)}
+          <Timer o={o} />
+        </div>
+      )}
 
       <ul className="mt-3 flex flex-1 flex-col gap-1 border-t border-dashed border-line pt-2.5 text-[13px]">
         {mergeItems(o.items).map((i, k) => {
@@ -236,10 +286,12 @@ function PendingCard({ o }: { o: Order }) {
           <Icon name="list" />
           Pre-cuenta
         </Button>
-        <Button variant="olive" size="touch" className="flex-1" onClick={stop(() => open({ kind: 'pay', id: o.id }))}>
-          <Icon name="cash" />
-          {partial ? 'Seguir cobrando' : 'Cobrar'}
-        </Button>
+        {delivered && (
+          <Button variant="olive" size="touch" className="flex-1" onClick={stop(() => open({ kind: 'pay', id: o.id }))}>
+            <Icon name="cash" />
+            {partial ? 'Seguir cobrando' : 'Cobrar'}
+          </Button>
+        )}
       </div>
     </article>
   )
@@ -383,7 +435,9 @@ function StateBadge({ o }: { o: Order }) {
       ? ['Pagado', 'border-ok bg-ok text-cream']
       : isPartial(o)
         ? ['Pago parcial', 'text-brick']
-        : ['Por cobrar', 'text-brick']
+        : o.status === 3
+          ? ['Por cobrar', 'text-brick']
+          : [statusLabel(o), o.status === 2 ? 'text-ok' : 'text-prep']
   return (
     <span className={cn('inline-block rounded-[2px] border-[1.5px] border-current px-1.5 py-[3px] text-[10px] font-bold tracking-[.08em] whitespace-nowrap uppercase', cls)}>
       {label}
@@ -393,6 +447,7 @@ function StateBadge({ o }: { o: Order }) {
 
 const FILTERS: [HistoryFilter, string, (o: Order) => boolean][] = [
   ['all', 'Todos', () => true],
+  ['open', 'En curso', isOpen],
   ['pending', 'Por cobrar', isPending],
   ['paid', 'Pagados', isPaid],
   ['cancelled', 'Cancelados', (o) => o.cancelled],

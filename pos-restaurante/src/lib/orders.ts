@@ -1,6 +1,6 @@
 import { extra, PAY_METHODS, product, SLA, STATUS_LABEL } from '@/data/menu'
 import type { IconName } from '@/components/icon'
-import type { ItemInput, Order, OrderItem, PayMethod } from '@/types'
+import type { CardInfo, ItemInput, Order, OrderItem, PayMethod } from '@/types'
 import { MIN, sum } from './format'
 
 export const isActive = (o: Order) => !o.cancelled && o.status < 4
@@ -22,6 +22,8 @@ export const paidSoFar = (o: Order) => sum(payParts(o), (p) => p.amount)
 export const remaining = (o: Order) => Math.max(0, subtotal(o) - paidSoFar(o))
 /** Entregado y con parte de la cuenta ya pagada */
 export const isPartial = (o: Order) => !o.cancelled && o.status === 3 && payParts(o).length > 0
+/** "Visa **** 4242 · 3 cuotas" */
+export const cardLabel = (c: CardInfo) => `${c.brand} **** ${c.last4}${c.installments > 1 ? ` · ${c.installments} cuotas` : ''}`
 /** Medios usados: "Efectivo", "Efectivo + Tarjeta"… */
 export const payMethods = (o: Order): PayMethod[] => [...new Set(payParts(o).map((p) => p.method))]
 /**
